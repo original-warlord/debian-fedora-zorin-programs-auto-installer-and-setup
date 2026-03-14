@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+
+# Confirm function
+confirm_action() {
+while true; do
+    read -p "$1 (y/n): " yn
+    case $yn in
+        [Yy]* ) return 0;;
+        [Nn]* ) return 1;;
+        * ) echo "Please answer yes or no.";;
+    esac
+done
+}
+
+# Detect OS
+if [ -f /etc/os-release ]; then
+    . /etc/os-release
+else
+    echo "Cannot detect OS."
+    exit 1
+fi
+
+echo "Detected: $NAME"
+
+# Detect package manager
+if command -v apt >/dev/null; then
+    PKG="apt"
+    INSTALL="sudo apt install -y"
+    UPDATE="sudo apt update && sudo apt upgrade -y && sudo apt autoremove -y"
+
+elif command -v dnf >/dev/null; then
+    PKG="dnf"
+    INSTALL="sudo dnf install -y"
+    UPDATE="sudo dnf update && sudo dnf upgrade -y && sudo dnf autoremove -y"
+
+else
+    echo "Unsupported package manager."
+    exit 1
+fi
+
+echo "Using package manager: $PKG"
+
+sleep 1
+
+echo "Updating system..."
+eval $UPDATE
+
+# Package list
+PACKAGES=(
+bat gnucash vlc wireshark chromium-browser
+audacity kdenlive pavucontrol bluefish
+kleopatra emacs kate sox terminator
+bmon htop gparted gimp nmap ufw wget
+)
+
+for package in "${PACKAGES[@]}"; do
+    if confirm_action "Install $package?"; then
+        echo "Installing $package..."
+        $INSTALL "$package"
+    else
+        echo "Skipping $package."
+    fi
+done
+
+echo "Base installs completed."
+
+# Virtualization
+if confirm_action "Install virtualization tools (QEMU/KVM)?"; then
+
+    VM_PACKAGES=(
+    qemu-kvm virt-manager libvirt
+    virt-install libguestfs-tools bridge-utils
+    )
+
+    for package in "${VM_PACKAGES[@]}"; do
+        $INSTALL "$package"
+    done
+
+    sudo usermod -aG libvirt $USER
+    sudo usermod -aG kvm $USER
+
+    sudo systemctl enable --now libvirtd
+
+    echo "Virtualization enabled. Reboot recommended."
+fi
+
+# SSH
+if confirm_action "Install SSH server?"; then
+
+    if [ "$PKG" = "apt" ]; then
+        $INSTALL openssh-server openssh-client
+        sudo systemctl enable --now ssh
+
+    else
+        $INSTALL openssh-server
+        sudo systemctl enable --now sshd
+    fi
+
+fi
+
+echo "Installation complete."
+
+sleep 3
+
+sudo reboot -h now
